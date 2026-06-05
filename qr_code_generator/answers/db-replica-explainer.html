@@ -1,0 +1,994 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DB Replica 一步一步看懂</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172026;
+      --muted: #5e6b74;
+      --line: #d8e0e6;
+      --paper: #f7faf9;
+      --panel: #ffffff;
+      --primary: #146c94;
+      --primary-soft: #dff3fb;
+      --replica: #7a5cdb;
+      --replica-soft: #eee9ff;
+      --write: #d15d33;
+      --ok: #16805f;
+      --warn: #b7791f;
+      --shadow: 0 16px 40px rgba(25, 38, 50, 0.1);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      line-height: 1.65;
+    }
+
+    main {
+      width: min(1160px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 28px 0 48px;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 28px;
+      align-items: end;
+      min-height: 330px;
+      padding: 32px 0 24px;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+
+    h1 {
+      max-width: 780px;
+      font-size: clamp(2.35rem, 6vw, 5rem);
+      line-height: 1;
+      letter-spacing: 0;
+    }
+
+    h2 {
+      font-size: 1.55rem;
+      line-height: 1.2;
+      margin-bottom: 14px;
+    }
+
+    h3 {
+      font-size: 1rem;
+      line-height: 1.25;
+      margin-bottom: 8px;
+    }
+
+    .hero p {
+      max-width: 760px;
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+
+    .hero-visual {
+      min-height: 240px;
+      position: relative;
+      border: 1px solid var(--line);
+      background:
+        linear-gradient(135deg, rgba(20, 108, 148, 0.12), transparent 42%),
+        linear-gradient(315deg, rgba(122, 92, 219, 0.13), transparent 44%),
+        #ffffff;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+
+    .hero-visual .phone {
+      position: absolute;
+      left: 30px;
+      bottom: 24px;
+      width: 104px;
+      height: 174px;
+      border: 10px solid #24313a;
+      border-radius: 22px;
+      background: #f8fbfb;
+      display: grid;
+      place-items: center;
+    }
+
+    .qr {
+      width: 58px;
+      height: 58px;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      grid-template-rows: repeat(5, 1fr);
+      gap: 4px;
+    }
+
+    .qr span {
+      background: #24313a;
+    }
+
+    .qr span:nth-child(2),
+    .qr span:nth-child(4),
+    .qr span:nth-child(8),
+    .qr span:nth-child(12),
+    .qr span:nth-child(14),
+    .qr span:nth-child(17),
+    .qr span:nth-child(21),
+    .qr span:nth-child(23) {
+      background: transparent;
+    }
+
+    .mini-db {
+      position: absolute;
+      right: 34px;
+      width: 138px;
+      min-height: 80px;
+      padding: 16px;
+      border-radius: 8px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      box-shadow: 0 10px 26px rgba(20, 31, 39, 0.09);
+    }
+
+    .mini-db.primary {
+      top: 44px;
+      border-color: rgba(20, 108, 148, 0.45);
+    }
+
+    .mini-db.replica {
+      bottom: 38px;
+      border-color: rgba(122, 92, 219, 0.45);
+    }
+
+    .mini-db strong {
+      display: block;
+      font-size: 0.85rem;
+    }
+
+    .mini-db span {
+      display: block;
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+
+    .hero-line {
+      position: absolute;
+      left: 142px;
+      right: 164px;
+      top: 100px;
+      height: 3px;
+      background: var(--line);
+    }
+
+    .hero-line.rep {
+      top: 183px;
+    }
+
+    .pulse {
+      position: absolute;
+      left: 142px;
+      top: 91px;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--write);
+      animation: travel 2.8s ease-in-out infinite;
+    }
+
+    .pulse.read {
+      top: 174px;
+      background: var(--replica);
+      animation-delay: 0.85s;
+    }
+
+    @keyframes travel {
+      0% {
+        transform: translateX(0) scale(0.8);
+        opacity: 0;
+      }
+      15% {
+        opacity: 1;
+      }
+      75% {
+        opacity: 1;
+      }
+      100% {
+        transform: translateX(calc(100vw * 0.22)) scale(1);
+        opacity: 0;
+      }
+    }
+
+    section {
+      margin-top: 28px;
+    }
+
+    .band {
+      padding: 26px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      box-shadow: var(--shadow);
+    }
+
+    .term-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .term {
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfdfd;
+    }
+
+    .term p {
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    .flow-wrap {
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .flow {
+      min-width: 840px;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    .step {
+      position: relative;
+      padding: 16px;
+      min-height: 140px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfdfd;
+    }
+
+    .step::after {
+      content: "→";
+      position: absolute;
+      right: -18px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .step:last-child::after {
+      content: "";
+    }
+
+    .step small {
+      display: inline-flex;
+      width: 28px;
+      height: 28px;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-weight: 800;
+    }
+
+    .step p {
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+
+    .sim {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: #ffffff;
+      color: var(--ink);
+      min-height: 42px;
+      padding: 0 14px;
+      border-radius: 8px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:hover {
+      border-color: var(--primary);
+    }
+
+    button.active {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: var(--primary);
+    }
+
+    .stage {
+      position: relative;
+      min-height: 430px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: linear-gradient(180deg, #ffffff, #f7fbfc);
+      overflow: hidden;
+    }
+
+    .actor {
+      position: absolute;
+      width: 150px;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #ffffff;
+      box-shadow: 0 10px 24px rgba(28, 38, 48, 0.08);
+    }
+
+    .actor.user {
+      left: 24px;
+      top: 34px;
+    }
+
+    .actor.app {
+      left: calc(50% - 75px);
+      top: 34px;
+    }
+
+    .actor.primary {
+      right: 24px;
+      top: 34px;
+      border-color: rgba(20, 108, 148, 0.45);
+      background: var(--primary-soft);
+    }
+
+    .actor.replica {
+      right: 24px;
+      bottom: 34px;
+      border-color: rgba(122, 92, 219, 0.45);
+      background: var(--replica-soft);
+    }
+
+    .actor.browser {
+      left: 24px;
+      bottom: 34px;
+    }
+
+    .actor .label {
+      display: block;
+      font-weight: 800;
+    }
+
+    .actor .value {
+      display: block;
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      word-break: break-word;
+    }
+
+    .wire {
+      position: absolute;
+      height: 3px;
+      background: var(--line);
+      transform-origin: left center;
+    }
+
+    .w1 {
+      left: 174px;
+      top: 94px;
+      width: calc(50% - 250px);
+    }
+
+    .w2 {
+      left: calc(50% + 75px);
+      top: 94px;
+      width: calc(50% - 250px);
+    }
+
+    .w3 {
+      right: 99px;
+      top: 151px;
+      width: 3px;
+      height: 126px;
+    }
+
+    .w4 {
+      left: 174px;
+      bottom: 94px;
+      width: calc(100% - 348px);
+    }
+
+    .packet {
+      position: absolute;
+      z-index: 5;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--write);
+      opacity: 0;
+      box-shadow: 0 0 0 8px rgba(209, 93, 51, 0.16);
+    }
+
+    .packet.read {
+      background: var(--replica);
+      box-shadow: 0 0 0 8px rgba(122, 92, 219, 0.16);
+    }
+
+    .packet.sync {
+      background: var(--ok);
+      box-shadow: 0 0 0 8px rgba(22, 128, 95, 0.16);
+    }
+
+    .packet.fallback {
+      background: var(--warn);
+      box-shadow: 0 0 0 8px rgba(183, 121, 31, 0.16);
+    }
+
+    .animate .packet.write {
+      animation: writePath 4.8s ease-in-out infinite;
+    }
+
+    .animate .packet.replicate {
+      animation: replicatePath 4.8s ease-in-out infinite;
+      animation-delay: var(--rep-delay, 1.45s);
+    }
+
+    .animate .packet.scan {
+      animation: scanPath 4.8s ease-in-out infinite;
+      animation-delay: 1.05s;
+    }
+
+    .animate .packet.fallback-run {
+      animation: fallbackPath 4.8s ease-in-out infinite;
+      animation-delay: 2.25s;
+    }
+
+    @keyframes writePath {
+      0% {
+        left: 92px;
+        top: 88px;
+        opacity: 0;
+      }
+      8% {
+        opacity: 1;
+      }
+      34% {
+        left: calc(100% - 99px);
+        top: 88px;
+        opacity: 1;
+      }
+      42%,
+      100% {
+        left: calc(100% - 99px);
+        top: 88px;
+        opacity: 0;
+      }
+    }
+
+    @keyframes replicatePath {
+      0% {
+        right: 92px;
+        top: 132px;
+        opacity: 0;
+      }
+      10% {
+        opacity: 1;
+      }
+      42% {
+        right: 92px;
+        top: 278px;
+        opacity: 1;
+      }
+      52%,
+      100% {
+        right: 92px;
+        top: 278px;
+        opacity: 0;
+      }
+    }
+
+    @keyframes scanPath {
+      0% {
+        left: 92px;
+        bottom: 88px;
+        opacity: 0;
+      }
+      8% {
+        opacity: 1;
+      }
+      32% {
+        left: calc(100% - 99px);
+        bottom: 88px;
+        opacity: 1;
+      }
+      46%,
+      100% {
+        left: calc(100% - 99px);
+        bottom: 88px;
+        opacity: 0;
+      }
+    }
+
+    @keyframes fallbackPath {
+      0% {
+        right: 92px;
+        bottom: 88px;
+        opacity: 0;
+      }
+      9% {
+        opacity: 1;
+      }
+      45% {
+        right: 92px;
+        top: 88px;
+        opacity: 1;
+      }
+      56%,
+      100% {
+        right: 92px;
+        top: 88px;
+        opacity: 0;
+      }
+    }
+
+    .caption {
+      position: absolute;
+      left: 24px;
+      right: 24px;
+      top: 190px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .caption strong {
+      font-size: 1.25rem;
+    }
+
+    .caption p {
+      color: var(--muted);
+    }
+
+    .status {
+      min-height: 430px;
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #ffffff;
+    }
+
+    .status-row {
+      display: grid;
+      grid-template-columns: 130px 1fr;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .status-row:last-child {
+      border-bottom: 0;
+    }
+
+    .status-row strong {
+      color: var(--ink);
+    }
+
+    .status-row span {
+      color: var(--muted);
+    }
+
+    .decision {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .choice {
+      min-height: 190px;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfdfd;
+    }
+
+    .choice strong {
+      display: block;
+      margin-bottom: 8px;
+    }
+
+    .choice p {
+      color: var(--muted);
+      font-size: 0.93rem;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      min-height: 26px;
+      margin-bottom: 12px;
+      padding: 0 9px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 0.8rem;
+      font-weight: 800;
+    }
+
+    @media (max-width: 900px) {
+      .hero,
+      .sim {
+        grid-template-columns: 1fr;
+      }
+
+      .term-grid,
+      .decision {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .status {
+        min-height: auto;
+      }
+    }
+
+    @media (max-width: 620px) {
+      main {
+        width: min(100vw - 20px, 1160px);
+      }
+
+      .hero {
+        min-height: auto;
+      }
+
+      .term-grid,
+      .decision {
+        grid-template-columns: 1fr;
+      }
+
+      .band {
+        padding: 18px;
+      }
+
+      .hero-visual {
+        min-height: 300px;
+      }
+
+      .mini-db {
+        right: 18px;
+      }
+
+      .stage {
+        min-height: 500px;
+      }
+
+      .actor {
+        width: 132px;
+        padding: 12px;
+      }
+
+      .actor.app {
+        left: 24px;
+        top: 152px;
+      }
+
+      .actor.primary {
+        right: 20px;
+      }
+
+      .actor.replica {
+        right: 20px;
+      }
+
+      .caption {
+        top: 260px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <div>
+        <h1>怎麼維護 DB Replica?</h1>
+        <p>這題其實是在問：如果 QR code 的目標 URL 剛被改掉，讀取流量又打到比較慢同步的 replica，系統要怎麼避免把舊 URL 回給使用者。</p>
+      </div>
+      <div class="hero-visual" aria-label="QR code 連到 primary database 和 replica database 的示意圖">
+        <div class="phone">
+          <div class="qr" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+        <div class="hero-line"></div>
+        <div class="hero-line rep"></div>
+        <div class="pulse"></div>
+        <div class="pulse read"></div>
+        <div class="mini-db primary">
+          <strong>Primary DB</strong>
+          <span>最新資料先寫這裡</span>
+        </div>
+        <div class="mini-db replica">
+          <strong>Replica DB</strong>
+          <span>讀取用，可能慢一點</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <h2>先把專有名詞拆開</h2>
+      <div class="term-grid">
+        <article class="term">
+          <h3>Primary 或 Master</h3>
+          <p>負責接收寫入的主要資料庫。使用者新增、修改、刪除 QR code 目標 URL 時，通常先寫進這裡。</p>
+        </article>
+        <article class="term">
+          <h3>Replica</h3>
+          <p>主要拿來分擔讀取流量的資料庫副本。它會從 primary 同步資料，但通常不是零延遲。</p>
+        </article>
+        <article class="term">
+          <h3>Replication Lag</h3>
+          <p>primary 已經有新資料，但 replica 還沒同步到的時間差。這段時間讀 replica 可能讀到舊資料。</p>
+        </article>
+        <article class="term">
+          <h3>Consistency</h3>
+          <p>一致性。使用者讀到的資料是不是符合剛剛寫入的結果。越要求一致，通常越犧牲效能或延遲。</p>
+        </article>
+        <article class="term">
+          <h3>Eventual Consistency</h3>
+          <p>最終一致。系統允許短時間不一致，但過一陣子 replica 會追上 primary。</p>
+        </article>
+        <article class="term">
+          <h3>Fallback to Primary</h3>
+          <p>先讀 replica，如果發現資料太舊、讀不到、或剛寫過，就改讀 primary，避免回錯資料。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="band">
+      <h2>QR code 系統裡的讀寫流程</h2>
+      <div class="flow-wrap">
+        <div class="flow">
+          <article class="step">
+            <small>1</small>
+            <h3>使用者修改 URL</h3>
+            <p>例如把 token abc123 的目標從 old.com 改成 new.com。</p>
+          </article>
+          <article class="step">
+            <small>2</small>
+            <h3>寫進 Primary</h3>
+            <p>primary 成為最可信的最新狀態，並記錄 updated_at 或版本號。</p>
+          </article>
+          <article class="step">
+            <small>3</small>
+            <h3>同步到 Replica</h3>
+            <p>replica 透過 replication 追資料。這一步可能慢幾毫秒到幾秒。</p>
+          </article>
+          <article class="step">
+            <small>4</small>
+            <h3>有人掃 QR code</h3>
+            <p>讀取請求通常想走 replica，因為讀流量很多。</p>
+          </article>
+          <article class="step">
+            <small>5</small>
+            <h3>決定讀哪邊</h3>
+            <p>如果 replica 可信就用它。如果可能太舊，就讀 primary 或做 fallback。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <h2>用動畫看四種策略</h2>
+      <div class="controls" role="group" aria-label="選擇資料一致性策略">
+        <button class="active" data-mode="eventual">接受最終一致</button>
+        <button data-mode="session">Read your own writes</button>
+        <button data-mode="sync">同步複寫</button>
+        <button data-mode="fallback">Replica miss 再讀 primary</button>
+      </div>
+      <div class="sim">
+        <div class="stage animate" id="stage">
+          <div class="wire w1"></div>
+          <div class="wire w2"></div>
+          <div class="wire w3"></div>
+          <div class="wire w4"></div>
+
+          <div class="actor user">
+            <span class="label">管理者</span>
+            <span class="value">更新 QR 目標 URL</span>
+          </div>
+          <div class="actor app">
+            <span class="label">App</span>
+            <span class="value" id="appValue">寫 primary，讀 replica</span>
+          </div>
+          <div class="actor primary">
+            <span class="label">Primary</span>
+            <span class="value" id="primaryValue">new.com</span>
+          </div>
+          <div class="actor replica">
+            <span class="label">Replica</span>
+            <span class="value" id="replicaValue">old.com，稍後追上</span>
+          </div>
+          <div class="actor browser">
+            <span class="label">掃描者</span>
+            <span class="value">掃 QR code 要被導去哪</span>
+          </div>
+
+          <div class="packet write"></div>
+          <div class="packet sync replicate"></div>
+          <div class="packet read scan"></div>
+          <div class="packet fallback fallback-run"></div>
+
+          <div class="caption">
+            <strong id="modeTitle">接受最終一致</strong>
+            <p id="modeText">讀取先走 replica，所以短時間可能導到 old.com。好處是快、便宜、扛得住大量掃描。壞處是剛改完的人可能看到舊結果。</p>
+          </div>
+        </div>
+
+        <aside class="status">
+          <h3>這個策略在回答什麼問題</h3>
+          <div class="status-row">
+            <strong>最新性</strong>
+            <span id="freshness">短時間可能不是最新，但最後會一致。</span>
+          </div>
+          <div class="status-row">
+            <strong>寫入延遲</strong>
+            <span id="writeLatency">低。寫完 primary 就能回應。</span>
+          </div>
+          <div class="status-row">
+            <strong>讀取效能</strong>
+            <span id="readPerf">高。大多數掃描都能走 replica。</span>
+          </div>
+          <div class="status-row">
+            <strong>適合場景</strong>
+            <span id="fit">多數 QR redirect 可以接受幾秒內同步，尤其不是付款、權限、庫存這種敏感資料。</span>
+          </div>
+          <div class="status-row">
+            <strong>一句話</strong>
+            <span id="summary">「先求快，允許很短時間舊資料。」</span>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="band">
+      <h2>面試或討論時可以怎麼答</h2>
+      <div class="decision">
+        <article class="choice">
+          <span class="tag">一般 QR redirect</span>
+          <strong>接受 eventual consistency</strong>
+          <p>掃描流量通常比修改流量多很多，可以讀 replica。若剛改完 URL 的幾秒內讀到舊值，通常影響可接受。</p>
+        </article>
+        <article class="choice">
+          <span class="tag">剛寫完的人</span>
+          <strong>Read your own writes</strong>
+          <p>修改 URL 的同一個 session 之後一段時間固定讀 primary，確保使用者自己驗證時看到新資料。</p>
+        </article>
+        <article class="choice">
+          <span class="tag">讀不到或太舊</span>
+          <strong>Fallback to primary</strong>
+          <p>讀 replica 時檢查版本號、updated_at 或 cache 標記。如果不可信，再補讀 primary。</p>
+        </article>
+        <article class="choice">
+          <span class="tag">強一致需求</span>
+          <strong>同步複寫</strong>
+          <p>commit 前等 replica 也寫好。資料最新，但寫入變慢，流量大時成本較高。</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const modes = {
+      eventual: {
+        title: "接受最終一致",
+        text: "讀取先走 replica，所以短時間可能導到 old.com。好處是快、便宜、扛得住大量掃描。壞處是剛改完的人可能看到舊結果。",
+        app: "寫 primary，讀 replica",
+        replica: "old.com，稍後追上",
+        freshness: "短時間可能不是最新，但最後會一致。",
+        writeLatency: "低。寫完 primary 就能回應。",
+        readPerf: "高。大多數掃描都能走 replica。",
+        fit: "多數 QR redirect 可以接受幾秒內同步，尤其不是付款、權限、庫存這種敏感資料。",
+        summary: "「先求快，允許很短時間舊資料。」",
+        delay: "1.45s"
+      },
+      session: {
+        title: "Read your own writes",
+        text: "剛修改 URL 的管理者，接下來一小段時間固定讀 primary。其他一般掃描者仍然可以讀 replica。",
+        app: "同一 session 讀 primary",
+        replica: "old.com，背景同步中",
+        freshness: "對剛寫入的人是最新。對其他讀者可能仍是最終一致。",
+        writeLatency: "低到中。通常不用等 replica，但 routing 要多判斷。",
+        readPerf: "高。只有剛寫完或特定使用者需要讀 primary。",
+        fit: "使用者改完 QR code 目標 URL 後，馬上按預覽或自己掃描確認。",
+        summary: "「你剛寫的，你自己一定讀得到。」",
+        delay: "1.45s"
+      },
+      sync: {
+        title: "同步複寫",
+        text: "primary commit 前等 replica 也寫完。讀 replica 幾乎能拿到最新值，但每次寫入都要多等同步完成。",
+        app: "commit 前等 replica",
+        replica: "new.com，同步後才回應",
+        freshness: "強。讀 replica 也比較接近最新資料。",
+        writeLatency: "高。寫入要等多個節點完成。",
+        readPerf: "高，但寫入吞吐會受影響。",
+        fit: "金融、權限、付款狀態等不能短暫讀錯的系統。",
+        summary: "「慢一點，但一致性更硬。」",
+        delay: "0.28s"
+      },
+      fallback: {
+        title: "Replica miss 再讀 primary",
+        text: "先讀 replica。如果資料不存在、版本太舊、或 updated_at 落後，就補讀 primary，避免把舊資料當成正確答案。",
+        app: "先 replica，必要時 primary",
+        replica: "可能 miss 或版本落後",
+        freshness: "中到高。常態讀 replica，有疑慮才補 primary。",
+        writeLatency: "低。寫入不必等 replica。",
+        readPerf: "中到高。只有 miss 或風險讀取會打 primary。",
+        fit: "QR redirect 很適合。一般掃描快，剛更新或讀不到時再保守一點。",
+        summary: "「先省力，發現不對再問最準的 primary。」",
+        delay: "1.65s"
+      }
+    };
+
+    const fields = ["title", "text", "app", "replica", "freshness", "writeLatency", "readPerf", "fit", "summary"];
+    const ids = {
+      title: "modeTitle",
+      text: "modeText",
+      app: "appValue",
+      replica: "replicaValue",
+      freshness: "freshness",
+      writeLatency: "writeLatency",
+      readPerf: "readPerf",
+      fit: "fit",
+      summary: "summary"
+    };
+
+    const stage = document.getElementById("stage");
+    const buttons = document.querySelectorAll("button[data-mode]");
+
+    function setMode(mode) {
+      const data = modes[mode];
+      fields.forEach((field) => {
+        document.getElementById(ids[field]).textContent = data[field];
+      });
+      stage.style.setProperty("--rep-delay", data.delay);
+      buttons.forEach((button) => {
+        button.classList.toggle("active", button.dataset.mode === mode);
+      });
+      stage.classList.remove("animate");
+      window.setTimeout(() => stage.classList.add("animate"), 30);
+    }
+
+    buttons.forEach((button) => {
+      button.addEventListener("click", () => setMode(button.dataset.mode));
+    });
+  </script>
+</body>
+</html>

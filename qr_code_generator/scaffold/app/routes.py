@@ -1,4 +1,5 @@
 import io
+import os
 from datetime import datetime
 
 import qrcode
@@ -18,7 +19,7 @@ router = APIRouter()
 # In-memory cache (simulates Redis for prototype)
 redirect_cache: dict[str, str] = {}
 
-BASE_URL = "http://localhost:8000"
+BASE_URL = os.getenv("BASE_URL", "http://localhost:8000").rstrip("/")
 
 
 @router.post("/api/qr/create", response_model=CreateResponse)
@@ -54,9 +55,10 @@ def create_qr(req: CreateRequest, db: Session = Depends(get_db)):
 @router.get("/r/{token}")
 def redirect(token: str, request: Request, db: Session = Depends(get_db)):
     """Redirect fallback flow: Cache -> DB -> 404/410 (from slides mermaid diagram)"""
-    if token in redirect_cache:
+    cached_url = redirect_cache.get(token)
+    if cached_url is not None:
         _record_scan(token, request, db)
-        return RedirectResponse(url=redirect_cache[token], status_code=302)
+        return RedirectResponse(url=cached_url, status_code=302)
 
     mapping = db.query(UrlMapping).filter(UrlMapping.token == token).first()
 
@@ -74,6 +76,11 @@ def redirect(token: str, request: Request, db: Session = Depends(get_db)):
 
     _record_scan(token, request, db)
     return RedirectResponse(url=mapping.original_url, status_code=302)
+
+
+@router.get("/api/qr", response_model=list[QRInfoResponse])
+def list_qr_codes(db: Session = Depends(get_db)):
+    return db.query(UrlMapping).order_by(UrlMapping.created_at.desc()).all()
 
 
 @router.get("/api/qr/{token}", response_model=QRInfoResponse)
